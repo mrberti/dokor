@@ -18,25 +18,28 @@ import {
   TableHead,
   TableRow,
   Paper,
+  Badge,
 } from '@mui/material'
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents'
 
 const TOKEN_OPTIONS = [
-  { value: '0', label: '0' },
+  { value: '0', label: 'Schwarz' },
   { value: '30', label: '30' },
   { value: '60', label: '60' },
   { value: '90', label: '90' },
-  { value: 'game', label: 'Game' },
-  { value: 'reh', label: 'Reh' },
+  { value: 'game', label: '120 (Spiel)' },
+  { value: 're', label: 'Re' },
   { value: 'contra', label: 'Contra' },
   { value: 'gegen', label: 'Gegen' },
   { value: 'doppelkopf', label: 'Doppelkopf' },
-  { value: 'fuchs_gefangen', label: 'Fuchs Gefangen' },
+  { value: 'fuchs_gefangen', label: 'Fuchs' },
   { value: 'charly', label: 'Charly' },
-  { value: 'null', label: 'Null' },
+  { value: 'doppelkopf_gegen', label: 'Doppelkopf' },
+  { value: 'fuchs_gegen', label: 'Fuchs' },
+  { value: 'charly_gegen', label: 'Charly' },
   { value: 'solo', label: 'Solo' },
-  { value: 'bube', label: 'Bube' },
-  { value: 'dame', label: 'Dame' },
+  { value: 'bube', label: '🂫 Bube' },
+  { value: 'dame', label: '♕ Dame' },
   { value: 'trumpf', label: 'Trumpf' },
 ]
 
@@ -71,54 +74,62 @@ const GameForm = ({ players, onSubmit }) => {
   const calculatePlayerPoints = (playerIndex) => {
     if (selectedTokens.length === 0) return 0
 
-    const tokenCount = selectedTokens.length
+    // Separate gegen tokens from regular tokens
+    const gegenTokens = selectedTokens.filter(t => t.includes('_gegen'))
+    const regularTokens = selectedTokens.filter(t => !t.includes('_gegen'))
+
+    let points = 0
     const isWinner = winners[playerIndex]
     const winnerCount = winners.filter((w) => w).length
     const loserCount = players.length - winnerCount
 
     if (loserCount === 0) return 0 // No losers, no game
 
-    // Special case: if only 1 loser, they pay each winner
-    if (loserCount === 1) {
-      if (isWinner) {
-        // Each winner gets: tokens from the single loser
-        return tokenCount
+    // Calculate points from regular tokens
+    if (regularTokens.length > 0) {
+      const tokenCount = regularTokens.length
+      if (loserCount === 1) {
+        if (isWinner) {
+          points += tokenCount
+        } else {
+          points -= tokenCount * winnerCount
+        }
       } else {
-        // Single loser pays tokens to each winner
-        return -tokenCount * winnerCount
+        if (isWinner) {
+          points += tokenCount * (loserCount / winnerCount)
+        } else {
+          points -= tokenCount
+        }
       }
     }
 
-    // Multiple losers: normal zero-sum calculation
-    if (isWinner) {
-      // Winner gets: token_value × (losers / winners)
-      return tokenCount * (loserCount / winnerCount)
-    } else {
-      // Loser loses tokens
-      return -tokenCount
+    // Calculate points from gegen tokens (inverted logic)
+    if (gegenTokens.length > 0) {
+      const tokenCount = gegenTokens.length
+      if (loserCount === 1) {
+        if (isWinner) {
+          // Winners lose gegen tokens
+          points -= tokenCount
+        } else {
+          // Single loser gains gegen tokens
+          points += tokenCount * winnerCount
+        }
+      } else {
+        if (isWinner) {
+          // Winners lose gegen tokens
+          points -= tokenCount * (loserCount / winnerCount)
+        } else {
+          // Losers gain gegen tokens
+          points += tokenCount
+        }
+      }
     }
+
+    return points
   }
 
   const handleSubmit = (e) => {
     e.preventDefault()
-
-    // Validate at least one token selected
-    if (selectedTokens.length === 0) {
-      alert('Please select at least one token')
-      return
-    }
-
-    // Validate at least one winner
-    const winnerCount = winners.filter((w) => w).length
-    if (winnerCount === 0) {
-      alert('Please select at least one winner')
-      return
-    }
-
-    if (winnerCount === players.length) {
-      alert('Not all players can be winners. At least one must lose.')
-      return
-    }
 
     // Build scores with calculated points
     const tokenString = selectedTokens.join(',')
@@ -145,6 +156,65 @@ const GameForm = ({ players, onSubmit }) => {
     const newWinners = [...winners]
     newWinners[index] = !newWinners[index]
     setWinners(newWinners)
+  }
+
+  const handleTokenClick = (tokenValue) => {
+    setSelectedTokens((prev) => {
+      const isSelected = prev.includes(tokenValue)
+      let newTokens = isSelected
+        ? prev.filter((t) => t !== tokenValue)
+        : [...prev, tokenValue]
+
+      // Special handling for Fuchs and Charly - allow up to 2 selections
+      if (tokenValue === 'fuchs_gefangen' || tokenValue === 'charly' || tokenValue === 'fuchs_gegen' || tokenValue === 'charly_gegen') {
+        const count = prev.filter(t => t === tokenValue).length
+        if (count < 2) {
+          newTokens = [...prev, tokenValue]
+        } else {
+          newTokens = prev.filter(t => t !== tokenValue)
+        }
+        return newTokens
+      }
+
+      // Special handling for Doppelkopf - allow up to 5 selections
+      if (tokenValue === 'doppelkopf' || tokenValue === 'doppelkopf_gegen') {
+        const count = prev.filter(t => t === tokenValue).length
+        if (count < 5) {
+          newTokens = [...prev, tokenValue]
+        } else {
+          newTokens = prev.filter(t => t !== tokenValue)
+        }
+        return newTokens
+      }
+
+      // Cascading activation rules: when selecting a token, automatically activate higher valued ones
+      if (!isSelected) {
+        // When adding '0', also add '30', '60', '90', 'game'
+        if (tokenValue === '0') {
+          if (!newTokens.includes('30')) newTokens = [...newTokens, '30']
+          if (!newTokens.includes('60')) newTokens = [...newTokens, '60']
+          if (!newTokens.includes('90')) newTokens = [...newTokens, '90']
+          if (!newTokens.includes('game')) newTokens = [...newTokens, 'game']
+        }
+        // When adding '30', also add '60', '90', 'game'
+        else if (tokenValue === '30') {
+          if (!newTokens.includes('60')) newTokens = [...newTokens, '60']
+          if (!newTokens.includes('90')) newTokens = [...newTokens, '90']
+          if (!newTokens.includes('game')) newTokens = [...newTokens, 'game']
+        }
+        // When adding '60', also add '90', 'game'
+        else if (tokenValue === '60') {
+          if (!newTokens.includes('90')) newTokens = [...newTokens, '90']
+          if (!newTokens.includes('game')) newTokens = [...newTokens, 'game']
+        }
+        // When adding '90', also add 'game'
+        else if (tokenValue === '90') {
+          if (!newTokens.includes('game')) newTokens = [...newTokens, 'game']
+        }
+      }
+
+      return newTokens
+    })
   }
 
   return (
@@ -184,25 +254,66 @@ const GameForm = ({ players, onSubmit }) => {
           </Box>
 
           <Typography variant="h6" gutterBottom>
-            Select Tokens (for all players)
+            Spielergebnis
           </Typography>
 
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 3 }}>
-            {TOKEN_OPTIONS.filter((token) => !['solo', 'bube', 'dame', 'trumpf'].includes(token.value)).map((token) => (
-              <Chip
-                key={token.value}
-                label={token.label}
-                onClick={() => {
-                  setSelectedTokens((prev) =>
-                    prev.includes(token.value)
-                      ? prev.filter((t) => t !== token.value)
-                      : [...prev, token.value]
-                  )
-                }}
-                color={selectedTokens.includes(token.value) ? 'primary' : 'default'}
-                variant={selectedTokens.includes(token.value) ? 'filled' : 'outlined'}
-              />
-            ))}
+            {TOKEN_OPTIONS.filter((token) => !['doppelkopf', 'fuchs_gefangen', 'charly', 'doppelkopf_gegen', 'fuchs_gegen', 'charly_gegen', 'solo', 'bube', 'dame', 'trumpf'].includes(token.value)).map((token) => {
+              const count = ['fuchs_gefangen', 'charly', 'doppelkopf'].includes(token.value) ? selectedTokens.filter(t => t === token.value).length : 0
+              return (
+                <Chip
+                  key={token.value}
+                  label={count > 0 ? `${token.label} ×${count}` : token.label}
+                  onClick={() => handleTokenClick(token.value)}
+                  color={selectedTokens.includes(token.value) ? 'primary' : 'default'}
+                  variant={selectedTokens.includes(token.value) ? 'filled' : 'outlined'}
+                />
+              )
+            })}
+          </Box>
+
+          <Typography variant="h6" gutterBottom>
+            Tacken (Gewinner)
+          </Typography>
+
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 3 }}>
+            {TOKEN_OPTIONS.filter((token) => ['doppelkopf', 'fuchs_gefangen', 'charly'].includes(token.value)).map((token) => {
+              const count = selectedTokens.filter(t => t === token.value).length
+              return (
+                <Box key={token.value} sx={{ position: 'relative', display: 'inline-block' }}>
+                  <Badge badgeContent={count > 0 ? count : null} color="primary">
+                    <Chip
+                      label={token.label}
+                      onClick={() => handleTokenClick(token.value)}
+                      color={selectedTokens.includes(token.value) ? 'primary' : 'default'}
+                      variant={selectedTokens.includes(token.value) ? 'filled' : 'outlined'}
+                    />
+                  </Badge>
+                </Box>
+              )
+            })}
+          </Box>
+
+          <Typography variant="h6" gutterBottom>
+            Tacken (Gegen)
+          </Typography>
+
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 3 }}>
+            {TOKEN_OPTIONS.filter((token) => ['doppelkopf_gegen', 'fuchs_gegen', 'charly_gegen'].includes(token.value)).map((token) => {
+              const count = selectedTokens.filter(t => t === token.value).length
+              return (
+                <Box key={token.value} sx={{ position: 'relative', display: 'inline-block' }}>
+                  <Badge badgeContent={count > 0 ? count : null} color="primary">
+                    <Chip
+                      label={token.label}
+                      onClick={() => handleTokenClick(token.value)}
+                      color={selectedTokens.includes(token.value) ? 'primary' : 'default'}
+                      variant={selectedTokens.includes(token.value) ? 'filled' : 'outlined'}
+                    />
+                  </Badge>
+                </Box>
+              )
+            })}
           </Box>
 
           <Typography variant="h6" gutterBottom>
@@ -214,13 +325,7 @@ const GameForm = ({ players, onSubmit }) => {
               <Chip
                 key={token.value}
                 label={token.label}
-                onClick={() => {
-                  setSelectedTokens((prev) =>
-                    prev.includes(token.value)
-                      ? prev.filter((t) => t !== token.value)
-                      : [...prev, token.value]
-                  )
-                }}
+                onClick={() => handleTokenClick(token.value)}
                 color={selectedTokens.includes(token.value) ? 'primary' : 'default'}
                 variant={selectedTokens.includes(token.value) ? 'filled' : 'outlined'}
               />

@@ -110,15 +110,6 @@ async def create_game(game: GameCreate, db: Session = Depends(get_db)):
     if len(players) != len(player_ids):
         raise HTTPException(status_code=400, detail="One or more players not found")
     
-    # Validate winners if provided
-    if game.winners:
-        if len(game.winners) != len(game.scores):
-            raise HTTPException(status_code=400, detail="Winners array length must match scores length")
-        winners_count = sum(game.winners)
-        losers_count = len(game.winners) - winners_count
-        if winners_count == 0 or losers_count == 0:
-            raise HTTPException(status_code=400, detail="Must have at least one winner and one loser")
-    
     # Get current bock counter
     bock_counter = db.query(BockCounter).first()
     if not bock_counter:
@@ -126,8 +117,8 @@ async def create_game(game: GameCreate, db: Session = Depends(get_db)):
         db.add(bock_counter)
         db.flush()
     
-    # Check if bock is active for this game
-    bock_active = bock_counter.count > 0
+    # Check if bock is active for this game (or if we're activating it now)
+    bock_active = bock_counter.count > 0 or game.activate_bock
     multiplier = 2 if bock_active else 1
     
     # Create game
@@ -135,13 +126,13 @@ async def create_game(game: GameCreate, db: Session = Depends(get_db)):
     db.add(db_game)
     db.flush()
     
-    # Decrement bock counter if active
-    if bock_active:
-        bock_counter.count -= 1
-    
-    # If activating bock, increment counter
+    # If activating bock, increment counter (including next N games)
     if game.activate_bock:
         bock_counter.count += len(player_ids)
+    
+    # Decrement bock counter if active (after potentially incrementing)
+    if bock_active and bock_counter.count > 0:
+        bock_counter.count -= 1
     
     # Create scores with calculated points
     winners_count = sum(game.winners) if game.winners else 0
