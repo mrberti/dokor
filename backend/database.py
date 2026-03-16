@@ -1,30 +1,26 @@
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
-import os
-from pathlib import Path
-from dotenv import load_dotenv
+from sqlalchemy.orm import sessionmaker, declarative_base
+from sqlalchemy.pool import StaticPool
 
-load_dotenv()
+# Database URL
+DATABASE_URL = "sqlite:///./doppelkopf.db"
 
-# Get the backend directory path
-BASE_DIR = Path(__file__).resolve().parent
-
-# SQLite database file location
-SQLITE_DB = BASE_DIR / "doppelkopf.db"
-
-# Use environment variable if provided, otherwise use local SQLite file
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{SQLITE_DB}")
-
-engine = create_engine(
-    DATABASE_URL,
-    connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {}
-)
-
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+# Create base class for models
 Base = declarative_base()
 
+# Create engine with SQLite
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+
+# Create session factory
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
 def get_db():
+    """Get database session for dependency injection"""
     db = SessionLocal()
     try:
         yield db

@@ -15,6 +15,8 @@ TOKEN_VALUES = {
     "bube": 1,
     "dame": 1,
     "trumpf": 1,
+    "manual": 1,
+    "manual_negative": -1,
 }
 
 VALID_TOKENS = list(TOKEN_VALUES.keys())

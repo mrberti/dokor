@@ -21,6 +21,9 @@ import {
   Badge,
 } from '@mui/material'
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents'
+import EditIcon from '@mui/icons-material/Edit'
+import AddIcon from '@mui/icons-material/Add'
+import RemoveIcon from '@mui/icons-material/Remove'
 
 const TOKEN_OPTIONS = [
   { value: '0', label: 'Schwarz' },
@@ -49,6 +52,8 @@ const GameForm = ({ players, onSubmit }) => {
   const [description, setDescription] = useState('')
   const [activateBock, setActivateBock] = useState(false)
   const [bockStatus, setBockStatus] = useState(0)
+  const [editingPlayerIndex, setEditingPlayerIndex] = useState(null)
+  const [manualPoints, setManualPoints] = useState(players.map(() => null))
 
   useEffect(() => {
     fetchBockStatus()
@@ -131,24 +136,46 @@ const GameForm = ({ players, onSubmit }) => {
   const handleSubmit = (e) => {
     e.preventDefault()
 
-    // Build scores with calculated points
-    const tokenString = selectedTokens.join(',')
-    const scores = players.map((player, index) => ({
-      player_id: player.id,
-      tokens: tokenString,
-    }))
+    // Build scores with calculated points and manual token adjustments
+    const baseTokenString = selectedTokens.join(',')
+    const scores = players.map((player, index) => {
+      let tokens = baseTokenString
+      
+      // Add manual tokens if points were manually adjusted
+      if (manualPoints[index] !== null) {
+        const calculatedPoints = calculatePlayerPoints(index)
+        const pointDifference = manualPoints[index] - calculatedPoints
+        
+        // Add "manual" tokens for positive adjustments, "manual_negative" for negative
+        if (pointDifference > 0) {
+          const manualTokens = Array(Math.abs(Math.round(pointDifference))).fill('manual').join(',')
+          tokens = tokens ? `${tokens},${manualTokens}` : manualTokens
+        } else if (pointDifference < 0) {
+          const manualTokens = Array(Math.abs(Math.round(pointDifference))).fill('manual_negative').join(',')
+          tokens = tokens ? `${tokens},${manualTokens}` : manualTokens
+        }
+      }
+      
+      return {
+        player_id: player.id,
+        tokens: tokens,
+      }
+    })
 
     onSubmit({
       description: description || null,
       activate_bock: activateBock,
       scores: scores,
       winners: winners, // Send winner info to backend
+      manual_points: manualPoints, // Send manual points override
     })
 
     setDescription('')
     setActivateBock(false)
     setSelectedTokens([])
     setWinners(players.map(() => false))
+    setEditingPlayerIndex(null)
+    setManualPoints(players.map(() => null))
     fetchBockStatus()
   }
 
@@ -156,6 +183,13 @@ const GameForm = ({ players, onSubmit }) => {
     const newWinners = [...winners]
     newWinners[index] = !newWinners[index]
     setWinners(newWinners)
+  }
+
+  const adjustManualPoints = (index, delta) => {
+    const newManualPoints = [...manualPoints]
+    const currentValue = newManualPoints[index] !== null ? newManualPoints[index] : calculatePlayerPoints(index)
+    newManualPoints[index] = currentValue + delta
+    setManualPoints(newManualPoints)
   }
 
   const handleTokenClick = (tokenValue) => {
@@ -349,35 +383,77 @@ const GameForm = ({ players, onSubmit }) => {
                   <TableCell>Player</TableCell>
                   <TableCell align="center">Winner?</TableCell>
                   <TableCell align="right">Points</TableCell>
+                  <TableCell align="center">Edit</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
-                {players.map((player, index) => (
-                  <TableRow key={player.id}>
-                    <TableCell>{player.name}</TableCell>
-                    <TableCell align="center">
-                      <FormControlLabel
-                        control={
-                          <Checkbox
-                            checked={winners[index]}
-                            onChange={() => toggleWinner(index)}
-                          />
-                        }
-                        label={winners[index] ? <EmojiEventsIcon sx={{ color: 'gold' }} /> : ''}
-                      />
-                    </TableCell>
-                    <TableCell
-                      align="right"
-                      sx={{
-                        fontWeight: 'bold',
-                        color: calculatePlayerPoints(index) > 0 ? 'green' : calculatePlayerPoints(index) < 0 ? 'red' : 'black',
-                      }}
-                    >
-                      {calculatePlayerPoints(index) > 0 ? '+' : ''}
-                      {calculatePlayerPoints(index).toFixed(2)}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {players.map((player, index) => {
+                  const displayPoints = manualPoints[index] !== null ? manualPoints[index] : calculatePlayerPoints(index)
+                  return (
+                    <TableRow key={player.id}>
+                      <TableCell>{player.name}</TableCell>
+                      <TableCell align="center">
+                        <FormControlLabel
+                          control={
+                            <Checkbox
+                              checked={winners[index]}
+                              onChange={() => toggleWinner(index)}
+                            />
+                          }
+                          label={winners[index] ? <EmojiEventsIcon sx={{ color: 'gold' }} /> : ''}
+                        />
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        sx={{
+                          fontWeight: 'bold',
+                          color: displayPoints > 0 ? 'green' : displayPoints < 0 ? 'red' : 'black',
+                        }}
+                      >
+                        {editingPlayerIndex === index ? (
+                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1 }}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={() => adjustManualPoints(index, -1)}
+                            >
+                              <RemoveIcon />
+                            </Button>
+                            <Box sx={{ minWidth: 50, textAlign: 'center' }}>
+                              {displayPoints > 0 ? '+' : ''}
+                              {displayPoints.toFixed(2)}
+                            </Box>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={() => adjustManualPoints(index, 1)}
+                            >
+                              <AddIcon />
+                            </Button>
+                          </Box>
+                        ) : (
+                          <>
+                            {displayPoints > 0 ? '+' : ''}
+                            {displayPoints.toFixed(2)}
+                          </>
+                        )}
+                      </TableCell>
+                      <TableCell align="center">
+                        <Button
+                          size="small"
+                          variant={editingPlayerIndex === index ? 'contained' : 'outlined'}
+                          onClick={() =>
+                            editingPlayerIndex === index
+                              ? setEditingPlayerIndex(null)
+                              : setEditingPlayerIndex(index)
+                          }
+                        >
+                          <EditIcon />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
           </TableContainer>
